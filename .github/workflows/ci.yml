@@ -5,7 +5,7 @@ on:
     branches: [release]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-linux-x86_64:
@@ -29,3 +29,11 @@ jobs:
           name: repo-linux-x86_64
           path: dist/repo-linux-x86_64
           if-no-files-found: error
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: release-${{ github.sha }}
+          name: repo release-${{ github.sha }}
+          body: Automated build from the release branch.
+          prerelease: true
+          files: dist/repo-linux-x86_64
