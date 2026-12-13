@@ -18,11 +18,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chitootoo/repo_tool.git"
+    "url": "git+https://github.com/contagxt/repo_cli.git"
   },
-  "homepage": "https://github.com/chitootoo/repo_tool",
+  "homepage": "https://github.com/contagxt/repo_cli",
   "bugs": {
-    "url": "https://github.com/chitootoo/repo_tool/issues"
+    "url": "https://github.com/contagxt/repo_cli/issues"
   },
   "keywords": [
     "git",
