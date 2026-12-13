@@ -129,6 +129,11 @@ When a manifest is replayed, `repo`:
 
 Details that keep this predictable:
 
+- GitHub SSH aliases such as `git@github-user:owner/repo.git` are stored as portable `git@github.com:owner/repo.git` URLs in `.repo` files. Configure Git `insteadOf` rules on each machine to select the right key by owner path, for example:
+  ```sh
+  git config --global --add url."git@github-user:".insteadOf "https://github.com/owner/"
+  git config --global --add url."git@github-user:".insteadOf "git@github.com:owner/"
+  ```
 - Relative paths are resolved from the directory of the `.repo` file, so manifests work from any working directory.
 - A path given to `-l` without `-r` that lives in a git work tree is recorded with that repository's `origin` URL and its sub path, so the manifest restores on another machine instead of depending on your local copy. Repositories without an `origin` remote, or with an `origin` URL that cannot carry a sub path (it must end in `.git`), stay local-only.
 - `~`, `$VAR` and `${VAR}` are expanded from the environment, and nothing else. A `.repo` file cannot run commands, and an unset variable is an error. Paths under `$HOME` are written back as `~/...`; quote a variable (`-l '$DATA_DIR'`) to keep it literal in the manifest.

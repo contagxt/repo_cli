@@ -14,11 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addRepo } from "./add.js";
 import { run } from "./cli.js";
 import type { Reporter, Session } from "./io.js";
 import { VERSION } from "./manifest.js";
 import { expandPath, normPath, recordPath } from "./paths.js";
-import { globalCheckoutDir, isGitUrl, parseRemote, repoName } from "./remote.js";
+import { canonicalRemote, globalCheckoutDir, isGitUrl, parseRemote, repoName } from "./remote.js";
 import { replayRepo } from "./replay.js";
 
 interface Captured {
@@ -256,6 +257,21 @@ describe("parsing helpers", () => {
     expect(repoName("git@github.com:u/r.git")).toBe("r");
     expect(repoName("host:repo.git")).toBe("repo");
   });
+
+  it("canonicalizes GitHub SSH aliases for portable manifests", () => {
+    expect(canonicalRemote("git@github-chitootoo:chitootoo/agentxagent.git")).toBe(
+      "git@github.com:chitootoo/agentxagent.git",
+    );
+    expect(canonicalRemote("git@github-truthgravity:truthgravity/notes.git@v1/sub")).toBe(
+      "git@github.com:truthgravity/notes.git@v1/sub",
+    );
+    expect(canonicalRemote("ssh://git@github-truthgravity/contagxt/repo_cli.git")).toBe(
+      "git@github.com:contagxt/repo_cli.git",
+    );
+    expect(canonicalRemote("https://github.com/contagxt/repo_cli.git")).toBe(
+      "https://github.com/contagxt/repo_cli.git",
+    );
+  });
 });
 
 describe("CLI basics", () => {
@@ -315,6 +331,21 @@ describe("CLI basics", () => {
 });
 
 describe("get: remote references", () => {
+  it("stores a portable remote instead of a GitHub SSH alias", () => {
+    const result = addRepo(
+      {
+        remote: "git@github-truthgravity:contagxt/repo_cli.git",
+        local: "",
+        file: "./alias.repo",
+        apply: false,
+      },
+      session(),
+    );
+    expect(result.remote).toBe("git@github.com:contagxt/repo_cli.git");
+    expectLine("alias.repo", "remote: git@github.com:contagxt/repo_cli.git");
+    expectNoLine("alias.repo", "github-truthgravity");
+  });
+
   it("installs into the shared cache when -l is omitted", () => {
     const url = makeRemote("cached");
     const cache = globalCache("cached");

@@ -8,6 +8,14 @@ export interface ParsedRemote {
   subpath: string;
 }
 
+// GitHub SSH aliases are local conveniences. Manifests store the portable
+// github.com form so other machines can apply their own key-selection rules.
+export function canonicalRemote(input: string): string {
+  return input
+    .replace(/^ssh:\/\/(?:git@)?github-[^/:]+\//u, "git@github.com:")
+    .replace(/^(?:git@)?github-[^/:]+:/u, "git@github.com:");
+}
+
 export function isGitUrl(value: string): boolean {
   if (/^(?:https?|ssh|git|file):\/\//.test(value)) return true;
   if (value.startsWith("-")) return false;
@@ -91,11 +99,12 @@ export function globalCheckoutDir(url: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function loadRemote(remote: string, session: Session): ParsedRemote {
-  if (!isGitUrl(remote)) {
+  const canonical = canonicalRemote(remote);
+  if (!isGitUrl(canonical)) {
     die(`invalid remote '${remote}' (expected a git URL such as https://host/user/repo.git)`);
   }
-  const parsed = parseRemote(remote);
-  if (parsed.rev === "" && (remote.endsWith(".git@") || remote.includes(".git@/"))) {
+  const parsed = parseRemote(canonical);
+  if (parsed.rev === "" && (canonical.endsWith(".git@") || canonical.includes(".git@/"))) {
     die(`empty revision after '@' in remote '${remote}'`);
   }
   if (hasDotDot(parsed.subpath)) {

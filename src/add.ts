@@ -4,7 +4,7 @@ import { gitOrigin } from "./git.js";
 import type { Session } from "./io.js";
 import { readRepo, writeRepo } from "./manifest.js";
 import { expandPath, homeDir, isFile, recordPath } from "./paths.js";
-import { isGitUrl, loadRemote, parseRemote, remoteName } from "./remote.js";
+import { canonicalRemote, isGitUrl, loadRemote, parseRemote, remoteName } from "./remote.js";
 import { applyRepo } from "./replay.js";
 
 export interface LocalRepo {
@@ -61,15 +61,16 @@ export function resolveLocalRepo(
   const origin = gitOrigin(source, session);
   if (origin === undefined) return { remote: "", local };
 
-  const candidate = origin.subpath === "" ? origin.url : `${origin.url}/${origin.subpath}`;
+  const originUrl = canonicalRemote(origin.url);
+  const candidate = origin.subpath === "" ? originUrl : `${originUrl}/${origin.subpath}`;
   const parsed = parseRemote(candidate);
-  if (isGitUrl(origin.url) && parsed.url === origin.url && parsed.subpath === origin.subpath) {
-    session.reporter.debug(`recording ${origin.url} (${origin.root}) for ${source}`);
+  if (isGitUrl(originUrl) && parsed.url === originUrl && parsed.subpath === origin.subpath) {
+    session.reporter.debug(`recording ${originUrl} (${origin.root}) for ${source}`);
     return { remote: candidate, local: origin.root };
   }
   if (origin.subpath !== "") {
     session.reporter.warn(
-      `cannot record remote '${origin.url}': the URL must end in .git to carry a sub path; writing a local-only reference`,
+      `cannot record remote '${originUrl}': the URL must end in .git to carry a sub path; writing a local-only reference`,
     );
   }
   return { remote: "", local };
@@ -81,7 +82,7 @@ export function addRepo(options: AddRepoOptions, session: Session): AddRepoResul
   const baseDir = options.baseDir ?? process.cwd();
   const update = options.update ?? false;
   const hadRemote = (options.remote ?? "") !== "";
-  let remote = options.remote ?? "";
+  let remote = canonicalRemote(options.remote ?? "");
   let local = options.local;
   const symlinks = [...(options.symlinks ?? [])];
 

@@ -4,7 +4,7 @@ import { dirname, relative, sep } from "node:path";
 import { die } from "./errors.js";
 import type { Session } from "./io.js";
 import { isDirectory, lexists, realPath } from "./paths.js";
-import { isCommitSha } from "./remote.js";
+import { canonicalRemote, isCommitSha } from "./remote.js";
 
 interface GitResult {
   status: number;
@@ -95,7 +95,8 @@ export function ensureCheckout(
 ): void {
   if (lexists(`${dir}/.git`)) {
     const remotes = checkoutRemotes(dir, session);
-    if (!remotes.some((remote) => remote.replace(/\/+$/u, "") === url.replace(/\/+$/u, ""))) {
+    const expected = canonicalRemote(url).replace(/\/+$/u, "");
+    if (!remotes.some((remote) => canonicalRemote(remote).replace(/\/+$/u, "") === expected)) {
       die(
         `'${dir}' is already a checkout of a different remote (${remotes.length === 0 ? "unknown" : remotes.join(", ")}); expected ${url}`,
       );

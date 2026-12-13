@@ -32,6 +32,7 @@ description: 使用 repo CLI 通过 .repo 清单把外部 git 仓库、仓库子
 - 需要更新 checkout 时加 `-u`，或让清单包含 `flags: update`。
 - 修改清单里的 URL、分支、标签或提交后，已有 checkout 不会自动切换；需先删除该 checkout 再重新 `get`。
 - 需要可复现构建时固定 `@<sha>`。
+- `.repo` 里的 GitHub remote 统一写成 `git@github.com:owner/repo.git`，不写入本机 SSH 别名；每台机器用 Git `insteadOf` 按 owner 路径选择 key。
 - 路径相对 `.repo` 所在目录；只展开 `~`、`$VAR`、`${VAR}`，不会执行 shell 命令。
 - `-f` 可能替换真实文件或目录，只在用户明确要求时使用；不要用 `.`、`..` 或根目录作为 checkout/链接目标。
 - 不支持 Windows。
