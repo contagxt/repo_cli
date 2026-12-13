@@ -74,8 +74,8 @@ export function readRepo(file: string, session: Session): RepoManifest {
     }
   }
 
-  if (remote === "" && local === "") {
-    die(`manifest '${file}' has neither 'remote' nor 'local'`);
+  if (remote === "") {
+    die(`manifest '${file}' has no remote`);
   }
   return { remote, local, update, symlinks };
 }

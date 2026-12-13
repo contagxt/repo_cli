@@ -3,7 +3,7 @@
 **Use code from other repositories without copying it.** Commit a tiny `.repo` file instead of a vendored copy or a git submodule. `repo` clones the repo (or links one folder of it, or a local directory) where your workspace expects it, and keeps the result out of git.
 
 ```console
-$ repo get -r https://github.com/anthropics/skills.git/skills/skill-creator \
+$ repo get https://github.com/anthropics/skills.git/skills/skill-creator \
             -s .agents/skills/skill-creator -s .claude/skills/skill-creator
 Cloning https://github.com/anthropics/skills.git into ~/.contagxt/repos/github.com/anthropics/skills
 Linked .agents/skills/skill-creator -> ~/.contagxt/repos/github.com/anthropics/skills/skills/skill-creator
@@ -53,32 +53,26 @@ Linux, macOS and WSL are supported. Windows is not supported because the tool re
 
 ```sh
 # Clone a repo into the shared cache and record tools.repo (the default)
-repo get -r https://github.com/example/tools.git
+repo get https://github.com/example/tools.git
 
 # Check out into ./tools
-repo get -r https://github.com/example/tools.git -l ./tools
+repo get https://github.com/example/tools.git -l ./tools
 
 # Check out into ./vendor/tools
-repo get -r https://github.com/example/tools.git -l ./vendor/tools
+repo get https://github.com/example/tools.git -l ./vendor/tools
 
 # Write the manifest to ./config/lib.repo while checking out into ./vendor/lib
-repo get -r https://github.com/example/tools.git -l ./vendor/lib -m ./config/lib.repo
+repo get https://github.com/example/tools.git -l ./vendor/lib -m ./config/lib.repo
 
 # Link only one folder of a repo, pinned to a tag
-repo get -r https://github.com/example/mono.git@v2.1.0/packages/ui -s ./ui
+repo get https://github.com/example/mono.git@v2.1.0/packages/ui -s ./ui
 
-# The shared checkout is linked into several places (and reused by other workspaces)
-repo get -r https://github.com/example/skills.git/skills/pdf \
+# One shared checkout linked into several places at once
+repo get https://github.com/example/skills.git/skills/pdf \
           -s .agents/skills/pdf -s .claude/skills/pdf
 
-# Make a local directory visible inside the workspace
-repo get -l ~/notes -s ./notes
-
-# Link a folder of a repository that is checked out here; the manifest records
-# the repository's origin, so other machines restore it without your local copy
-repo get -l ~/src/mono/packages/ui
-
-# Restore every manifest in the current directory
+# Restore one manifest, or every manifest in this directory
+repo get tools.repo
 repo get
 
 # Restore every manifest below this directory too
@@ -89,15 +83,15 @@ repo get -R
 
 | Option | Meaning |
 | --- | --- |
-| `-r, --remote <remote>` | Git remote as `<url>[@<branch\|tag\|sha>][/<sub/path>]`. The URL must end in `.git` when a revision or sub path follows. |
-| `-l, --local <path>` | With `-r`: the checkout directory itself. Omit it for the shared cache. `.` and `..` are not valid checkout paths; write `./<repo>` explicitly. Without `-r`: the existing local file or directory to link. A path inside a git work tree is recorded as its origin remote plus sub path, so the manifest restores elsewhere. |
+| `<remote>` | First positional argument. A Git remote as `<url>[@<branch\|tag\|sha>][/<sub/path>]`. The URL must end in `.git` when a revision or sub path follows. |
+| `-l, --local <path>` | The checkout directory itself. Omit it for the shared cache. `.` and `..` are not valid checkout paths; write `./<repo>` explicitly. |
 | `-s, --symlink <path>` | Create a symlink at this path. Repeatable. |
 | `-u, --update` | Fast-forward existing checkouts. Stored in the manifest, so later restores update too. |
 | `-m, --manifest <file.repo>` | Manifest file path. It must end in `.repo`; parent directories are created. Paths are relative to the current directory. Default: `./<repo>.repo`. |
 | `-R, --recursive` | Replay `.repo` files in subdirectories too. `repo get -R` alone restores the whole tree. |
 | `-f, --force` | Replace an existing real file or directory at a symlink path. |
 
-Run `repo get` with no file arguments to replay every manifest in the current directory; `-R` includes subdirectories. Pass `.repo` files to replay only those, or use shell expansion such as `repo get *.repo`.
+`repo get` uses the first positional argument to choose the mode: a path ending in `.repo` replays manifests, anything else is the remote to reference. With no positional arguments it replays every `.repo` in the current directory; `-R` includes subdirectories. Pass `.repo` files to replay only those, or use shell expansion such as `repo get *.repo`.
 
 Global options: `-h/--help`, `-V/--version`, `-v/--verbose`.
 
@@ -115,8 +109,8 @@ flags: update
 
 | Key | Values |
 | --- | --- |
-| `remote` | `<url>[@<rev>][/<sub/path>]`. Empty or missing means a local-only reference. |
-| `local` | A checkout path, relative to the manifest's directory. Absent means the shared cache. For local-only references, the path being linked. |
+| `remote` | `<url>[@<rev>][/<sub/path>]`. Required. |
+| `local` | A checkout path, relative to the manifest's directory. Absent means the shared cache. |
 | `symlink` | A path to create. Repeatable. |
 | `flags` | `update` to fast-forward on every replay. |
 
@@ -135,7 +129,6 @@ Details that keep this predictable:
   git config --global --add url."git@github-user:".insteadOf "git@github.com:owner/"
   ```
 - Relative paths are resolved from the directory of the `.repo` file, so manifests work from any working directory.
-- A path given to `-l` without `-r` that lives in a git work tree is recorded with that repository's `origin` URL and its sub path, so the manifest restores on another machine instead of depending on your local copy. Repositories without an `origin` remote, or with an `origin` URL that cannot carry a sub path (it must end in `.git`), stay local-only.
 - `~`, `$VAR` and `${VAR}` are expanded from the environment, and nothing else. A `.repo` file cannot run commands, and an unset variable is an error. Paths under `$HOME` are written back as `~/...`; quote a variable (`-l '$DATA_DIR'`) to keep it literal in the manifest.
 - If a checkout path already contains a git repository, `repo` succeeds only when one of that repository's remotes matches the manifest's remote; otherwise it fails instead of reusing an unrelated checkout.
 - Replays are idempotent. Running `repo get -R` twice changes nothing.

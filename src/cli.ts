@@ -11,7 +11,6 @@ export interface RunOptions {
 }
 
 interface GetOptions {
-  remote: string;
   local: string;
   symlinks: string[];
   update: boolean;
@@ -29,16 +28,16 @@ function helpText(): string {
   return `repo ${VERSION} - reference external repos and directories via .repo manifests
 
 Usage:
-  repo get -r <remote> [-l <path>] [-s <path>]... [-u] [-m <file.repo>]
-  repo get -l <path> [-s <path>]... [-m <file.repo>]
-  repo get [-u] [-R] [<file.repo>...]
+  repo get <remote> [-l <path>] [-s <path>]... [-u] [-m <file.repo>]
+  repo get <file.repo> [<file.repo>...] [-u] [-R]
+  repo get [-u] [-R]
   repo help | version
 
-With -r, the checkout goes to the shared cache unless -l is given. -l <path>
-is the checkout directory itself (use -l ./<repo>, not -l .). -m <file.repo>
-sets the manifest path; it must end in .repo. With no file arguments, 'get'
-restores every .repo in this directory. Add -R to include subdirectories.
-Without -r, -l is the existing local path to link.
+The first argument decides the mode: a .repo file replays manifests, anything
+else is the git remote to reference. The checkout goes to the shared cache
+unless -l <path> is given; -l is the checkout directory itself (use -l ./<repo>,
+not -l .). -m <file.repo> sets the manifest path. With no file arguments,
+'get' restores every .repo in this directory.
 
 Commands:
   get        Clone/link a repo and write <name>.repo, or replay manifests
@@ -46,10 +45,7 @@ Commands:
   version    Show the version
 
 Options for 'get':
-  -r, --remote <remote>   Git remote: <url>[@<branch|tag|sha>][/<sub/path>]
-  -l, --local <path>      With -r: checkout directory (default: shared cache).
-                          Without -r: the existing local file or directory
-                          to link.
+  -l, --local <path>      Checkout directory (default: shared cache).
   -s, --symlink <path>    Create a symlink at this path (repeatable)
   -u, --update            Fast-forward existing checkouts (stored in the .repo)
   -m, --manifest <file>   Manifest path, ending in .repo
@@ -63,7 +59,7 @@ Global options:
   -h, --help              Show this help
 
 .repo format (one 'key: value' per line; lines starting with '#' are comments):
-  remote:  <url>[@<rev>][/<sub/path>]   empty or absent = local-only reference
+  remote:  <url>[@<rev>][/<sub/path>]   required
   local:   <path>                       checkout path; absent = shared cache
   symlink: <path>                       repeatable
   flags:   update
@@ -78,11 +74,11 @@ Environment:
   REPO_VERBOSE=1       Same as -v
 
 Examples:
-  repo get -r https://github.com/example/tools.git
-  repo get -r https://github.com/example/tools.git -l ./tools -m ./config/tools.repo
-  repo get -r https://github.com/anthropics/skills.git/skills/skill-creator \\
+  repo get https://github.com/example/tools.git
+  repo get https://github.com/example/tools.git -l ./tools -m ./config/tools.repo
+  repo get https://github.com/anthropics/skills.git/skills/skill-creator \\
             -s .agents/skills/skill-creator -s .claude/skills/skill-creator
-  repo get -l ~/notes -s ./notes
+  repo get workspace.repo
   repo get -R
 
 More: ${HOMEPAGE}
@@ -91,7 +87,6 @@ More: ${HOMEPAGE}
 
 function parseGet(args: string[], session: Session): GetOptions {
   const options: GetOptions = {
-    remote: "",
     local: "",
     symlinks: [],
     update: false,
@@ -104,12 +99,6 @@ function parseGet(args: string[], session: Session): GetOptions {
   while (index < args.length) {
     const arg = args[index]!;
     switch (arg) {
-      case "-r":
-      case "--remote":
-        if (!hasValue(args, index)) usageError(`${arg} requires a remote URL`);
-        options.remote = args[index + 1]!;
-        index += 2;
-        break;
       case "-l":
       case "--local":
         if (!hasValue(args, index)) usageError(`${arg} requires a checkout path`);
@@ -165,24 +154,13 @@ function parseGet(args: string[], session: Session): GetOptions {
 
 function cmdGet(args: string[], session: Session): number {
   const options = parseGet(args, session);
-  const { positional } = options;
-  const { remote, local } = options;
+  const { positional, local } = options;
+  const addOptions = local !== "" || options.symlinks.length > 0 || options.manifest !== "";
 
-  const addInput =
-    remote !== "" || local !== "" || options.symlinks.length > 0 || options.manifest !== "";
-  if (options.recursive && addInput) {
-    usageError("-R/--recursive only applies when replaying manifests");
-  }
-
-  // Replay mode: explicit manifests, or no add input at all.
-  if (positional.length > 0 || !addInput) {
-    if (addInput) {
-      usageError("manifest arguments cannot be combined with -r/-l/-s/-m");
+  if (positional.length > 0 && positional[0]!.endsWith(".repo")) {
+    if (addOptions) {
+      usageError("replaying manifests cannot be combined with -l/-s/-m");
     }
-    if (positional.length === 0) {
-      return replayAll(options.recursive, options.update, session);
-    }
-
     let failed = false;
     for (const file of positional) {
       if (!file.endsWith(".repo")) usageError(`expected a .repo file, got '${file}'`);
@@ -196,16 +174,24 @@ function cmdGet(args: string[], session: Session): number {
     return failed ? 1 : 0;
   }
 
-  if (remote === "" && local === "") {
-    usageError("'get' needs -r <remote> or -l <path>");
+  if (positional.length === 0) {
+    if (addOptions) {
+      usageError("'get' needs a <remote> or a .repo file");
+    }
+    return replayAll(options.recursive, options.update, session);
   }
 
-  // The same entry point the library uses: remote derivation, symlink
-  // defaults, manifest naming and writing all live in addRepo.
+  if (positional.length > 1) {
+    usageError("'get' accepts one <remote> or a list of .repo files");
+  }
+  if (options.recursive) {
+    usageError("-R/--recursive only applies when replaying manifests");
+  }
+
   addRepo(
     {
+      remote: positional[0]!,
       local,
-      ...(remote !== "" ? { remote } : {}),
       symlinks: options.symlinks,
       update: options.update,
       ...(options.manifest !== "" ? { file: options.manifest } : {}),

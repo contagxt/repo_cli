@@ -1,11 +1,11 @@
-import { type Dirent, existsSync, readdirSync } from "node:fs";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
-import { die, RepoError, usageError } from "./errors.js";
+import { type Dirent, readdirSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { die, RepoError } from "./errors.js";
 import { ensureCheckout } from "./git.js";
 import type { Session } from "./io.js";
 import { checkSymlinkTokens, gitignoreAdd, makeLink, resolveLinks } from "./links.js";
 import { readRepo, refreshHeader } from "./manifest.js";
-import { absPath, expandPath, isSymlink, lexists, realPath } from "./paths.js";
+import { absPath, expandPath, lexists } from "./paths.js";
 import { globalCheckoutDir, loadRemote, type ParsedRemote } from "./remote.js";
 
 interface Checkout {
@@ -68,49 +68,6 @@ function applyRemote(
   }
 }
 
-function applyLocal(
-  localToken: string,
-  symlinkTokens: string[],
-  session: Session,
-  baseDir: string,
-): void {
-  if (localToken === "" || localToken === ":auto" || localToken === ":global") {
-    usageError("the local path must be an existing file or directory");
-  }
-  checkSymlinkTokens(symlinkTokens);
-
-  const expanded = expandPath(localToken, session.env);
-  const source = isAbsolute(expanded) ? expanded : resolve(baseDir, expanded);
-  if (!existsSync(source)) die(`local path '${source}' does not exist`);
-
-  let sourceAbsolute: string;
-  try {
-    sourceAbsolute = realPath(source);
-  } catch {
-    die(`cannot resolve ${source}`);
-  }
-
-  const name = basename(source);
-  const links = resolveLinks(symlinkTokens, session, baseDir);
-  if (links.length === 0) links.push(resolve(baseDir, name));
-
-  for (const link of links) {
-    if (existsSync(link) && !isSymlink(link)) {
-      let linkReal: string | undefined;
-      try {
-        linkReal = realPath(link);
-      } catch {
-        linkReal = undefined;
-      }
-      if (linkReal === sourceAbsolute) {
-        session.reporter.log(`Skipping ${link}: it is the local path itself`);
-        continue;
-      }
-    }
-    makeLink(link, sourceAbsolute, session);
-  }
-}
-
 export function applyRepo(
   remote: string,
   localToken: string,
@@ -119,20 +76,14 @@ export function applyRepo(
   session: Session,
   baseDir: string = process.cwd(),
 ): void {
-  if (remote !== "") {
-    applyRemote(remote, localToken, update, symlinkTokens, session, baseDir);
-  } else {
-    applyLocal(localToken, symlinkTokens, session, baseDir);
-  }
+  if (remote === "") die("a remote is required");
+  applyRemote(remote, localToken, update, symlinkTokens, session, baseDir);
 }
 
 export interface ReplayOptions {
   /** Directory relative tokens resolve from. Defaults to the manifest's directory. */
   baseDir?: string;
-  /**
-   * Skip creating symlinks. Used when restoring a checkout that is not ready
-   * yet (the workspace path does not exist); only remote references can restore.
-   */
+  /** Skip creating symlinks, for example while restoring a missing checkout. */
   link?: boolean;
 }
 
@@ -149,9 +100,6 @@ export function replayRepo(
   const baseDir = resolve(/* turbopackIgnore: true */ options.baseDir ?? dirname(file));
 
   if (options.link === false) {
-    if (ref.remote === "") {
-      die(`manifest '${file}' is local-only; there is no remote to restore it from`);
-    }
     applyRepo(ref.remote, ref.local, update, [], session, baseDir);
   } else {
     applyRepo(ref.remote, ref.local, update, ref.symlinks, session, baseDir);

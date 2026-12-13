@@ -87,13 +87,6 @@ function remoteDir(name: string): string {
   return join(tmp, "remotes", `${name}.git`);
 }
 
-function cloneRemote(name: string): string {
-  mkdirSync(join(tmp, "src"), { recursive: true });
-  const dir = join(tmp, "src", name);
-  git(["clone", "-q", `file://${remoteDir(name)}`, dir]);
-  return realpathSync(dir);
-}
-
 function commitTo(name: string, file: string, content: string): void {
   const dir = remoteDir(name);
   writeFileSync(join(dir, file), `${content}\n`);
@@ -281,7 +274,7 @@ describe("CLI basics", () => {
       expect(code).toBe(0);
       const text = output(captured);
       expect(text).toContain("Usage:");
-      expect(text).toContain("repo get -r <remote>");
+      expect(text).toContain("repo get <remote>");
       expect(text).toContain("-l .");
       expect(text).toContain(".repo format");
       expect(text).toContain("REPO_CACHE_ROOT");
@@ -320,13 +313,17 @@ describe("CLI basics", () => {
     expect(repo(["get", "--bogus"]).code).toBe(2);
     expect(output(repo(["get", "-g"]).captured)).toContain("unknown option");
     expect(output(repo(["get", "-n", "x"]).captured)).toContain("unknown option");
-    const badManifest = repo(["get", "-r", "https://host/r.git", "-m", "./x"]);
+    const badManifest = repo(["get", "https://host/r.git", "-m", "./x"]);
     expect(badManifest.code).toBe(2);
     expect(output(badManifest.captured)).toContain("ending in .repo");
-    expect(repo(["get", "-r"]).code).toBe(2);
-    expect(repo(["get", "README.md"]).code).toBe(2);
-    expect(repo(["get", "*"]).code).toBe(2);
-    expect(output(repo(["get", "*"]).captured)).toContain("expected a .repo file, got '*'");
+    expect(repo(["get", "-l", "./x"]).code).toBe(2);
+    expect(repo(["get", "remote-a", "remote-b"]).code).toBe(2);
+    const invalid = repo(["get", "README.md"]);
+    expect(invalid.code).toBe(1);
+    expect(output(invalid.captured)).toContain("invalid remote");
+    const mixed = repo(["get", "a.repo", "*"]);
+    expect(mixed.code).toBe(2);
+    expect(output(mixed.captured)).toContain("expected a .repo file, got '*'");
   });
 });
 
@@ -349,7 +346,7 @@ describe("get: remote references", () => {
   it("installs into the shared cache when -l is omitted", () => {
     const url = makeRemote("cached");
     const cache = globalCache("cached");
-    const { code } = repo(["get", "-r", url]);
+    const { code } = repo(["get", url]);
     expect(code).toBe(0);
     expect(existsSync(`${cache}/.git`)).toBe(true);
     expectMissing("cached");
@@ -364,7 +361,7 @@ describe("get: remote references", () => {
     mkdirSync(here);
     process.chdir(here);
 
-    const { code } = repo(["get", "-r", url, "-l", "./here"]);
+    const { code } = repo(["get", url, "-l", "./here"]);
     expect(code).toBe(0);
     expect(existsSync("here/.git")).toBe(true);
     expect(readFileSync("here/README.md", "utf8")).toBe("content\n");
@@ -374,7 +371,7 @@ describe("get: remote references", () => {
 
   it("uses -l as the checkout path and -m as the manifest path", () => {
     const url = makeRemote("tools");
-    const { code } = repo(["get", "-r", url, "-l", "./tools", "-m", "./tools.repo"]);
+    const { code } = repo(["get", url, "-l", "./tools", "-m", "./tools.repo"]);
     expect(code).toBe(0);
     expect(existsSync("tools/.git")).toBe(true);
     expect(existsSync("tools/README.md")).toBe(true);
@@ -387,21 +384,21 @@ describe("get: remote references", () => {
 
   it("rejects -l . and reuses a checkout with the same remote", () => {
     const url = makeRemote("reuse");
-    const rejected = repo(["get", "-r", url, "-l", "."]);
+    const rejected = repo(["get", url, "-l", "."]);
     expect(rejected.code).toBe(2);
     expect(output(rejected.captured)).toContain("concrete path");
 
-    expect(repo(["get", "-r", url, "-l", "./reuse"]).code).toBe(0);
-    expect(repo(["get", "-r", url, "-l", "./reuse"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./reuse"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./reuse"]).code).toBe(0);
     expect(existsSync("reuse/.git")).toBe(true);
   });
 
   it("refuses to reuse a checkout with a different remote", () => {
     const first = makeRemote("first");
     const second = makeRemote("second");
-    expect(repo(["get", "-r", first, "-l", "./target"]).code).toBe(0);
+    expect(repo(["get", first, "-l", "./target"]).code).toBe(0);
 
-    const { code, captured } = repo(["get", "-r", second, "-l", "./target", "-m", "./other.repo"]);
+    const { code, captured } = repo(["get", second, "-l", "./target", "-m", "./other.repo"]);
     expect(code).toBe(1);
     expect(output(captured)).toContain("different remote");
     expectMissing("other.repo");
@@ -409,27 +406,26 @@ describe("get: remote references", () => {
   });
 
   it("refreshes the managed header on replay and keeps other comments", () => {
-    const outside = join(tmp, "outside/workspace");
-    mkdirSync(outside, { recursive: true });
-    expect(repo(["get", "-l", outside]).code).toBe(0);
+    const url = makeRemote("header");
+    expect(repo(["get", url]).code).toBe(0);
 
     const current = "# Managed by repo - https://www.npmjs.com/package/@contagxt/repo";
-    const text = readFileSync("workspace.repo", "utf8");
+    const text = readFileSync("header.repo", "utf8");
     writeFileSync(
-      "workspace.repo",
+      "header.repo",
       text
         .replace(current, "# Managed by repo - https://example.invalid/old")
-        .replace("\nlocal:", "\n# keep me\n\nlocal:"),
+        .replace("\nremote:", "\n# keep me\n\nremote:"),
     );
 
-    expect(repo(["get"]).code).toBe(0);
-    expectLine("workspace.repo", current);
-    expectLine("workspace.repo", "# keep me");
+    expect(repo(["get", "header.repo"]).code).toBe(0);
+    expectLine("header.repo", current);
+    expectLine("header.repo", "# keep me");
   });
 
   it("rejects -R when adding a reference", () => {
     const url = makeRemote("rec");
-    const { code, captured } = repo(["get", "-R", "-r", url]);
+    const { code, captured } = repo(["get", url, "-R"]);
     expect(code).toBe(2);
     expect(output(captured)).toContain("only applies");
     expectMissing("rec");
@@ -438,7 +434,7 @@ describe("get: remote references", () => {
   it("supports shared checkouts linked into several paths", () => {
     const url = makeRemote("shared");
     const cache = globalCache("shared");
-    expect(repo(["get", "-r", url, "-s", "./shared", "-s", "./shared2"]).code).toBe(0);
+    expect(repo(["get", url, "-s", "./shared", "-s", "./shared2"]).code).toBe(0);
     expect(existsSync(`${cache}/.git`)).toBe(true);
     expectLink("shared", cache);
     expectLink("shared2", cache);
@@ -446,21 +442,19 @@ describe("get: remote references", () => {
     expectLine("shared.repo", "symlink: ./shared");
     expectLine("shared.repo", "symlink: ./shared2");
 
-    expect(repo(["get", "-r", url, "-s", "./other", "-m", "./other.repo"]).code).toBe(0);
+    expect(repo(["get", url, "-s", "./other", "-m", "./other.repo"]).code).toBe(0);
     expectLink("other", cache);
   });
 
   it("uses explicit checkout and manifest paths", () => {
     const url = makeRemote("hello");
-    expect(repo(["get", "-r", url, "-l", "./hello", "-s", "./hello2", "-s", "./hello3"]).code).toBe(
-      0,
-    );
+    expect(repo(["get", url, "-l", "./hello", "-s", "./hello2", "-s", "./hello3"]).code).toBe(0);
     expect(existsSync("hello/.git")).toBe(true);
     expectLink("hello2", join(work, "hello"));
     expectLink("hello3", join(work, "hello"));
     expectLine("hello.repo", "local: hello");
 
-    expect(repo(["get", "-r", url, "-l", "./vendor/lib", "-m", "./config/lib.repo"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./vendor/lib", "-m", "./config/lib.repo"]).code).toBe(0);
     expect(existsSync("vendor/lib/.git")).toBe(true);
     expectLine("config/lib.repo", "local: ../vendor/lib");
     expectLine("vendor/.gitignore", "/lib");
@@ -470,17 +464,8 @@ describe("get: remote references", () => {
   it("links only a sub path of a repository", () => {
     const url = makeRemote("mono");
     expect(
-      repo([
-        "get",
-        "-r",
-        `${url}/packages/core`,
-        "-l",
-        "./mono",
-        "-m",
-        "./mono.repo",
-        "-s",
-        "./core",
-      ]).code,
+      repo(["get", `${url}/packages/core`, "-l", "./mono", "-m", "./mono.repo", "-s", "./core"])
+        .code,
     ).toBe(0);
     expect(existsSync("mono/.git")).toBe(true);
     expectLink("core", join(work, "mono/packages/core"));
@@ -489,7 +474,6 @@ describe("get: remote references", () => {
 
     const second = repo([
       "get",
-      "-r",
       `${url}/packages/core`,
       "-m",
       "./core-nolink.repo",
@@ -502,7 +486,7 @@ describe("get: remote references", () => {
 
   it("fails when the sub path is missing", () => {
     const url = makeRemote("mono");
-    const { code, captured } = repo(["get", "-r", `${url}/does/not/exist`, "-s", "./x"]);
+    const { code, captured } = repo(["get", `${url}/does/not/exist`, "-s", "./x"]);
     expect(code).toBe(1);
     expect(output(captured)).toContain("does not exist");
     expectMissing("x.repo");
@@ -511,7 +495,7 @@ describe("get: remote references", () => {
 
   it("rejects .. in sub paths", () => {
     const url = makeRemote("mono");
-    const { code, captured } = repo(["get", "-r", `${url}/../../etc`, "-s", "./x"]);
+    const { code, captured } = repo(["get", `${url}/../../etc`, "-s", "./x"]);
     expect(code).toBe(1);
     expect(output(captured)).toContain("must not contain '..'");
   });
@@ -524,13 +508,11 @@ describe("get: remote references", () => {
     commitTo("rev", "dev.txt", "dev");
     git(["checkout", "-q", "main"], dir);
 
-    expect(repo(["get", "-r", `${url}@dev`, "-m", "./rev-dev.repo", "-l", "./rev-dev"]).code).toBe(
-      0,
-    );
+    expect(repo(["get", `${url}@dev`, "-m", "./rev-dev.repo", "-l", "./rev-dev"]).code).toBe(0);
     expect(existsSync("rev-dev/dev.txt")).toBe(true);
 
     expect(
-      repo(["get", "-r", `${url}@${first}`, "-m", "./rev-pinned.repo", "-l", "./rev-pinned"]).code,
+      repo(["get", `${url}@${first}`, "-m", "./rev-pinned.repo", "-l", "./rev-pinned"]).code,
     ).toBe(0);
     expect(git(["rev-parse", "HEAD"], "rev-pinned").trim()).toBe(first);
 
@@ -542,11 +524,11 @@ describe("get: remote references", () => {
   });
 
   it("rejects invalid and unreachable remotes", () => {
-    const invalid = repo(["get", "-r", "not-a-url"]);
+    const invalid = repo(["get", "not-a-url"]);
     expect(invalid.code).toBe(1);
     expect(output(invalid.captured)).toContain("invalid remote");
 
-    const unreachable = repo(["get", "-r", `file://${tmp}/nowhere.git`]);
+    const unreachable = repo(["get", `file://${tmp}/nowhere.git`]);
     expect(unreachable.code).toBe(1);
     expectMissing("nowhere.repo");
   });
@@ -554,8 +536,7 @@ describe("get: remote references", () => {
   it("links across directories with absolute targets", () => {
     const url = makeRemote("skills");
     expect(
-      repo(["get", "-r", url, "-l", "./skills", "-s", ".agents/skills/x", "-s", ".claude/skills/x"])
-        .code,
+      repo(["get", url, "-l", "./skills", "-s", ".agents/skills/x", "-s", ".claude/skills/x"]).code,
     ).toBe(0);
     expectLink(".agents/skills/x", join(work, "skills"));
     expect(readFileSync(".claude/skills/x/README.md", "utf8")).toBe("content\n");
@@ -564,7 +545,7 @@ describe("get: remote references", () => {
 
   it("fast-forwards checkouts when the manifest asks for updates", () => {
     const url = makeRemote("upd");
-    expect(repo(["get", "-r", url, "-l", "./upd", "-u"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./upd", "-u"]).code).toBe(0);
     expectLine("upd.repo", "flags: update");
     commitTo("upd", "new.txt", "fresh");
     expect(repo(["get", "upd.repo"]).code).toBe(0);
@@ -573,7 +554,7 @@ describe("get: remote references", () => {
 
   it("does not update unless requested or overridden", () => {
     const url = makeRemote("upd");
-    expect(repo(["get", "-r", url, "-l", "./upd"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./upd"]).code).toBe(0);
     commitTo("upd", "new.txt", "fresh");
     expect(repo(["get", "upd.repo"]).code).toBe(0);
     expectMissing("upd/new.txt");
@@ -582,155 +563,53 @@ describe("get: remote references", () => {
   });
 });
 
-describe("get: local references", () => {
-  it("links a local directory at explicit paths", () => {
-    mkdirSync("source");
-    writeFileSync("source/file.txt", "payload\n");
-    expect(repo(["get", "-l", "./source", "-s", "./source2", "-s", "./source3"]).code).toBe(0);
-    expectLink("source2", join(work, "source"));
-    expectLink("source3", join(work, "source"));
-    expectLine("source.repo", "local: ./source");
-    expectLine("source.repo", "symlink: ./source2");
-    expectNoLine("source.repo", "remote:");
+describe("get: symlinks with a remote", () => {
+  it("creates multiple symlinks to one checkout", () => {
+    const url = makeRemote("links");
+    expect(repo(["get", url, "-l", "./links", "-s", "./a", "-s", "./b"]).code).toBe(0);
+    expectLink("a", join(work, "links"));
+    expectLink("b", join(work, "links"));
+    expectLine("links.repo", "symlink: ./a");
+    expectLine("links.repo", "symlink: ./b");
   });
 
-  it("links a local directory under its basename by default", () => {
-    const outside = join(tmp, "outside/workspace");
-    mkdirSync(outside, { recursive: true });
-    expect(repo(["get", "-l", outside]).code).toBe(0);
-    expectLink("workspace", outside);
-    expectLine(".gitignore", "/workspace");
-  });
-
-  it("records the git origin of a path inside a work tree", () => {
-    makeRemote("mono");
-    const clone = cloneRemote("mono");
-    const url = `file://${remoteDir("mono")}`;
-
-    expect(repo(["get", "-l", join(clone, "packages/core")]).code).toBe(0);
-
-    expectLine("core.repo", `remote: ${url}/packages/core`);
-    expectLine("core.repo", `local: ${clone}`);
-    expectLink("core", join(clone, "packages/core"));
-    expectLine(".gitignore", "/core");
-  });
-
-  it("replays a recorded origin without cloning again", () => {
-    makeRemote("mono");
-    const clone = cloneRemote("mono");
-    expect(repo(["get", "-l", join(clone, "packages/core")]).code).toBe(0);
-
-    const replay = repo(["get"]);
-    expect(replay.code).toBe(0);
-    expect(output(replay.captured)).not.toContain("Cloning");
-    expectLink("core", join(clone, "packages/core"));
-  });
-
-  it("records the repository root itself", () => {
-    makeRemote("rooted");
-    const clone = cloneRemote("rooted");
-    const url = `file://${remoteDir("rooted")}`;
-
-    expect(repo(["get", "-l", clone]).code).toBe(0);
-
-    expectLine("rooted.repo", `remote: ${url}`);
-    expectLine("rooted.repo", `local: ${clone}`);
-    expectLink("rooted", clone);
-  });
-
-  it("keeps local-only references for work trees without an origin remote", () => {
-    const dir = join(tmp, "plain");
-    mkdirSync(join(dir, "sub"), { recursive: true });
-    git(["init", "-q"], dir);
-
-    expect(repo(["get", "-l", join(dir, "sub")]).code).toBe(0);
-
-    expectNoLine("sub.repo", "remote:");
-    expectLine("sub.repo", `local: ${join(dir, "sub")}`);
-    expectLink("sub", join(dir, "sub"));
-  });
-
-  it("falls back when the origin cannot carry a sub path", () => {
-    makeRemote("plainurl");
-    const clone = cloneRemote("plainurl");
-    git(["remote", "set-url", "origin", "https://example.invalid/plainurl"], clone);
-
-    const target = join(clone, "packages/core");
-    const { code, captured } = repo(["get", "-l", target]);
-    expect(code).toBe(0);
-    expect(output(captured)).toContain("must end in .git");
-    expectNoLine("core.repo", "remote:");
-    expectLine("core.repo", `local: ${target}`);
-    expectLink("core", target);
-  });
-
-  it("skips a link that points at the local path itself", () => {
-    writeFileSync("target_file", "x\n");
-    const { code, captured } = repo(["get", "-l", "./target_file", "-s", "./target_file"]);
-    expect(code).toBe(0);
-    expect(output(captured)).toContain("is the local path itself");
-    expect(lstatSync("target_file").isSymbolicLink()).toBe(false);
-  });
-
-  it("resolves symlinked local sources", () => {
-    const real = join(tmp, "real");
-    mkdirSync(real);
-    symlinkSync(real, join(tmp, "alias"));
-    expect(repo(["get", "-l", join(tmp, "alias"), "-s", "./x"]).code).toBe(0);
-    expectLink("x", real);
-  });
-
-  it("rejects missing and removed token paths", () => {
-    expect(repo(["get", "-l", "./missing"]).code).toBe(1);
-    for (const token of [":auto", ":global"]) {
-      const { code, captured } = repo(["get", "-l", token]);
-      expect(code).toBe(2);
-      expect(output(captured)).toContain("no longer supported");
-    }
-  });
-
-  it("keeps environment variables and tildes in the manifest", () => {
-    mkdirSync("shared/data", { recursive: true });
-    mkdirSync(join(env.HOME ?? "", "stuff"), { recursive: true });
-    env.MY_SHARED_PATH = "./shared/data";
-
-    expect(repo(["get", "-l", "$MY_SHARED_PATH", "-s", "./data"]).code).toBe(0);
-    expectLine("data.repo", "local: $MY_SHARED_PATH");
-    expectLine("data.repo", "symlink: ./data");
-    expectLink("data", join(work, "shared/data"));
-
-    expect(repo(["get", "-l", `${env.HOME}/stuff`, "-s", `${env.HOME}/stuff-link`]).code).toBe(0);
-    expectLine("stuff.repo", "local: ~/stuff");
-    expectLine("stuff.repo", "symlink: ~/stuff-link");
-  });
-
-  it("validates symlink tokens", () => {
-    mkdirSync("src");
-    expect(repo(["get", "-l", "./src", "-s", ":global"]).code).toBe(2);
-    const duplicate = repo(["get", "-l", "./src", "-s", "./a", "-s", "./a"]);
+  it("rejects invalid and duplicate symlink paths", () => {
+    const url = makeRemote("sym");
+    expect(repo(["get", url, "-s", ":global"]).code).toBe(2);
+    const duplicate = repo(["get", url, "-s", "./a", "-s", "./a"]);
     expect(duplicate.code).toBe(2);
     expect(output(duplicate.captured)).toContain("duplicate");
   });
 
+  it("expands environment variables in the checkout path", () => {
+    const url = makeRemote("envrepo");
+    mkdirSync("checkout", { recursive: true });
+    env.MY_CHECKOUT = "./checkout";
+
+    expect(repo(["get", url, "-l", "$MY_CHECKOUT", "-s", "./data"]).code).toBe(0);
+    expectLine("envrepo.repo", "local: checkout");
+    expectLink("data", join(work, "checkout"));
+  });
+
   it("refuses to clobber real files unless forced", () => {
-    mkdirSync("src");
+    const url = makeRemote("clobber");
     mkdirSync("precious");
     writeFileSync("precious/data", "keep\n");
 
-    const blocked = repo(["get", "-l", "./src", "-s", "./precious"]);
+    const blocked = repo(["get", url, "-l", "./clobber", "-s", "./precious"]);
     expect(blocked.code).toBe(1);
     expect(output(blocked.captured)).toContain("not a symlink");
     expect(readFileSync("precious/data", "utf8")).toBe("keep\n");
 
-    expect(repo(["get", "-f", "-l", "./src", "-s", "./precious"]).code).toBe(0);
-    expectLink("precious", join(work, "src"));
+    expect(repo(["get", url, "-l", "./clobber", "-s", "./precious", "-f"]).code).toBe(0);
+    expectLink("precious", join(work, "clobber"));
   });
 
   it("replaces a stale symlink", () => {
+    const url = makeRemote("stale");
     mkdirSync("a");
-    mkdirSync("b");
     symlinkSync(join(work, "a"), "link");
-    expect(repo(["get", "-l", "./b", "-s", "./link"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./b", "-s", "./link"]).code).toBe(0);
     expectLink("link", join(work, "b"));
   });
 });
@@ -738,10 +617,10 @@ describe("get: local references", () => {
 describe("manifests", () => {
   it("rewrites a manifest without duplicating fields and keeps comments", () => {
     const url = makeRemote("dup");
-    expect(repo(["get", "-r", url, "-s", "./dup-link"]).code).toBe(0);
+    expect(repo(["get", url, "-s", "./dup-link"]).code).toBe(0);
     const original = readFileSync("dup.repo", "utf8");
     writeFileSync("dup.repo", `# my note\n${original}`);
-    expect(repo(["get", "-r", url, "-s", "./dup-link"]).code).toBe(0);
+    expect(repo(["get", url, "-s", "./dup-link"]).code).toBe(0);
     expectCount("dup.repo", `remote: ${url}`, 1);
     expectCount("dup.repo", "symlink: ./dup-link", 1);
     expectLine("dup.repo", "# my note");
@@ -750,18 +629,18 @@ describe("manifests", () => {
   it("refuses to reuse a manifest file for a different reference", () => {
     const one = makeRemote("one");
     const two = makeRemote("two");
-    expect(repo(["get", "-r", one, "-l", "./utils", "-m", "./utils.repo"]).code).toBe(0);
+    expect(repo(["get", one, "-l", "./utils", "-m", "./utils.repo"]).code).toBe(0);
 
-    const collision = repo(["get", "-r", two, "-l", "./utils-two", "-m", "./utils.repo"]);
+    const collision = repo(["get", two, "-l", "./utils-two", "-m", "./utils.repo"]);
     expect(collision.code).toBe(1);
     expect(output(collision.captured)).toContain("different reference");
     expectLine("utils.repo", `remote: ${one}`);
-    expect(repo(["get", "-r", two, "-m", "./utils2.repo"]).code).toBe(0);
+    expect(repo(["get", two, "-m", "./utils2.repo"]).code).toBe(0);
   });
 
   it("replays manifests idempotently", () => {
     const url = makeRemote("idem");
-    expect(repo(["get", "-r", url, "-s", "./idem", "-s", "./idem2"]).code).toBe(0);
+    expect(repo(["get", url, "-s", "./idem", "-s", "./idem2"]).code).toBe(0);
     expect(repo(["get", "idem.repo"]).code).toBe(0);
     expect(repo(["get", "idem.repo"]).code).toBe(0);
     expectLink("idem");
@@ -773,17 +652,13 @@ describe("manifests", () => {
   it("resolves relative paths from the manifest directory", () => {
     const url = makeRemote("portable");
     mkdirSync("proj");
-    mkdirSync(join(tmp, "assets"));
     writeFileSync("proj/portable.repo", `remote: ${url}\nlocal: portable\nsymlink: ./portable2\n`);
-    writeFileSync("proj/local.repo", "local: $PORTABLE_ASSETS\nsymlink: ./assets\n");
 
     process.chdir(tmp);
-    env.PORTABLE_ASSETS = "../../assets";
-    const { code } = repo(["get", join(work, "proj/portable.repo"), join(work, "proj/local.repo")]);
+    const { code } = repo(["get", join(work, "proj/portable.repo")]);
     expect(code).toBe(0);
     expect(existsSync(join(work, "proj/portable/.git"))).toBe(true);
     expectLink(join(work, "proj/portable2"), join(work, "proj/portable"));
-    expectLink(join(work, "proj/assets"), join(tmp, "assets"));
   });
 
   it("replays a manifest from another directory without changing the cwd", () => {
@@ -814,19 +689,16 @@ describe("manifests", () => {
     expectMissing("linked");
   });
 
-  it("refuses to restore a local-only manifest without links", () => {
-    mkdirSync("source");
+  it("rejects manifests without a remote", () => {
     writeFileSync("local.repo", "local: ./source\nsymlink: ./linked\n");
 
-    expect(() => replayRepo("local.repo", false, session(), { link: false })).toThrow(
-      /local-only/u,
-    );
+    expect(() => replayRepo("local.repo", false, session(), { link: false })).toThrow(/no remote/u);
     expectMissing("linked");
   });
 
   it("restores a fresh clone to a clean git status", () => {
     const url = makeRemote("dep");
-    expect(repo(["get", "-r", url, "-l", "./dep", "-s", "./linked"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./dep", "-s", "./linked"]).code).toBe(0);
     git(["add", "-A"]);
     git(["commit", "-qm", "add dep"]);
 
@@ -901,15 +773,12 @@ describe("manifests", () => {
     }
   });
 
-  it("uses the shared cache for manifests without local and supports empty remote lines", () => {
+  it("uses the shared cache for manifests without local", () => {
     const url = makeRemote("legacy");
     writeFileSync("pure.repo", `remote: ${url}\nsymlink: ./pure\n`);
-    mkdirSync("source");
-    writeFileSync("local.repo", "remote: \nlocal: ./source\nsymlink: ./mylink\n");
 
-    expect(repo(["get", "pure.repo", "local.repo"]).code).toBe(0);
+    expect(repo(["get", "pure.repo"]).code).toBe(0);
     expectLink("pure", globalCache("legacy"));
-    expectLink("mylink", join(work, "source"));
   });
 
   it("rejects removed tokens in manifests", () => {
@@ -926,15 +795,16 @@ describe("manifests", () => {
   });
 
   it("handles CRLF and comments", () => {
-    mkdirSync("source");
-    writeFileSync("w.repo", "# comment\r\n\r\nlocal: ./source\r\nsymlink: ./crlf\r\n");
+    const url = makeRemote("crlf");
+    writeFileSync("w.repo", `# comment\r\n\r\nremote: ${url}\r\nsymlink: ./crlf\r\n`);
     expect(repo(["get", "w.repo"]).code).toBe(0);
-    expectLink("crlf", join(work, "source"));
+    expectLink("crlf", globalCache("crlf"));
   });
 
   it("never evaluates code from a manifest", () => {
-    writeFileSync("evil.repo", `local: $(touch ${tmp}/pwned)\n`);
-    writeFileSync("evil2.repo", `local: ./x\nsymlink: \`touch ${tmp}/pwned2\`\n`);
+    const url = makeRemote("evil");
+    writeFileSync("evil.repo", `remote: ${url}\nlocal: $(touch ${tmp}/pwned)\n`);
+    writeFileSync("evil2.repo", `remote: ${url}\nlocal: ./x\nsymlink: \`touch ${tmp}/pwned2\`\n`);
     mkdirSync("x");
 
     repo(["get", "evil.repo", "evil2.repo"]);
@@ -943,7 +813,8 @@ describe("manifests", () => {
   });
 
   it("fails on undefined environment variables", () => {
-    writeFileSync("u.repo", "local: $SURELY_UNDEFINED_VAR/x\n");
+    const url = makeRemote("envfail");
+    writeFileSync("u.repo", `remote: ${url}\nlocal: $SURELY_UNDEFINED_VAR/x\n`);
     const { code, captured } = repo(["get", "u.repo"]);
     expect(code).toBe(1);
     expect(output(captured)).toContain("is not set");
@@ -952,26 +823,32 @@ describe("manifests", () => {
 
 describe(".gitignore handling", () => {
   it("adds one entry per link and respects existing patterns", () => {
+    const first = makeRemote("ignore-a");
     mkdirSync("src");
     writeFileSync(".gitignore", "node_modules");
-    expect(repo(["get", "-l", "./src", "-s", "./a"]).code).toBe(0);
+    expect(repo(["get", first, "-l", "./src", "-s", "./a"]).code).toBe(0);
     expectLine(".gitignore", "node_modules");
     expectLine(".gitignore", "/a");
 
+    const second = makeRemote("ignore-b");
     writeFileSync(".gitignore", `${readFileSync(".gitignore", "utf8")}b/\n`);
-    expect(repo(["get", "-l", "./src", "-s", "./b", "-m", "./src-b.repo"]).code).toBe(0);
+    expect(repo(["get", second, "-l", "./src-b", "-s", "./b", "-m", "./src-b.repo"]).code).toBe(0);
     expectNoLine(".gitignore", "/b");
 
+    const third = makeRemote("ignore-c");
     writeFileSync(".gitignore", `${readFileSync(".gitignore", "utf8")}ignored-*\n`);
-    expect(repo(["get", "-l", "./src", "-s", "./ignored-c", "-m", "./src-c.repo"]).code).toBe(0);
+    expect(
+      repo(["get", third, "-l", "./src-c", "-s", "./ignored-c", "-m", "./src-c.repo"]).code,
+    ).toBe(0);
     expectNoLine(".gitignore", "/ignored-c");
   });
 
   it("does not touch .gitignore outside a git work tree", () => {
+    const url = makeRemote("ignore-outside");
     const plain = join(tmp, "plain");
     mkdirSync(join(plain, "src"), { recursive: true });
     process.chdir(plain);
-    expect(repo(["get", "-l", "./src", "-s", "./a"]).code).toBe(0);
+    expect(repo(["get", url, "-l", "./src", "-s", "./a"]).code).toBe(0);
     expectMissing(join(plain, ".gitignore"));
   });
 });

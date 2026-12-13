@@ -14,18 +14,17 @@ description: 使用 repo CLI 通过 .repo 清单把外部 git 仓库、仓库子
 | 恢复当前目录所有引用 | `repo get` |
 | 递归恢复 | `repo get -R` |
 | 只恢复指定清单 | `repo get path/to/x.repo` |
-| 新增远程引用（默认装入共享缓存） | `repo get -r https://host/repo.git` |
-| 检出到指定目录 | `repo get -r https://host/repo.git -l ./repo` |
-| 指定清单路径 | `repo get -r https://host/repo.git -l ./repo -m ./custom.repo` |
-| 固定分支、标签或提交 | `repo get -r https://host/repo.git@v1.2.0` |
-| 只链接仓库子目录 | `repo get -r https://host/repo.git/sub/dir -s ./dir` |
-| 新增本地目录引用 | `repo get -l ~/notes -s ./notes` |
+| 新增远程引用（默认装入共享缓存） | `repo get https://host/repo.git` |
+| 检出到指定目录 | `repo get https://host/repo.git -l ./repo` |
+| 指定清单路径 | `repo get https://host/repo.git -l ./repo -m ./custom.repo` |
+| 固定分支、标签或提交 | `repo get https://host/repo.git@v1.2.0` |
+| 只链接仓库子目录 | `repo get https://host/repo.git/sub/dir -s ./dir` |
 
 ## 规则
 
 - 添加引用后提交 `.repo` 和对应的 `.gitignore`；不要提交 checkout 或 symlink。
 - 用 `-s <path>` 指定链接位置，可重复且必须给路径；子目录引用通常要加 `-s`。
-- `repo get -r` 默认把 checkout 放到共享缓存；要放在工作区需显式给 `-l <path>`，`-l` 就是 checkout 目标目录本身。不要写 `-l .`，要写 `-l ./<repo>`。
+- `repo get` 后第一个参数决定模式：`.repo` 结尾就重放清单，其他值就是远程地址；checkout 默认放共享缓存，要放工作区需显式给 `-l <path>`。不要写 `-l .`，要写 `-l ./<repo>`。
 - `-m <file.repo>` 指定清单路径，必须带 `.repo`，允许带目录；默认 `./<repo>.repo`。
 - `.repo` 里只写具体路径：没有 `local` 就是共享缓存；不再支持 `:global` / `:auto`。
 - 若 checkout 目录已有 git 仓库，只有它的 remote 与清单 remote 相同时才能复用，否则失败。
