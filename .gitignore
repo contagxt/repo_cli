@@ -1,6 +1,5 @@
-node_modules/
-dist/
-*.tsbuildinfo
+/target/
+/dist/
 .env
 .env.*
 !.env.example

@@ -1,11 +1,11 @@
 ---
 name: repo
-description: 使用 repo CLI 通过 .repo 清单把外部 git 仓库、仓库子目录或本地目录链接进项目。仓库里存在 .repo 文件，或需要新增、恢复依赖链接时使用。
+description: 使用 repo CLI 通过 .repo 清单把外部 git 仓库或子目录链接进项目。仓库里存在 .repo 文件，或需要新增、恢复依赖链接时使用。
 ---
 
 # repo
 
-`.repo` 是唯一需要提交的记录；checkout 和 symlink 都通过 `repo get` 重建。
+`.repo` 是唯一需要提交的记录；checkout 和 symlink 都通过 `repo get` 重建。当前实现是 Rust 单文件 CLI。
 
 ## 常用命令
 
@@ -13,27 +13,32 @@ description: 使用 repo CLI 通过 .repo 清单把外部 git 仓库、仓库子
 | --- | --- |
 | 恢复当前目录所有引用 | `repo get` |
 | 递归恢复 | `repo get -R` |
-| 只恢复指定清单 | `repo get path/to/x.repo` |
-| 新增远程引用（默认装入共享缓存） | `repo get https://host/repo.git` |
+| 恢复指定清单 | `repo get path/to/x.repo` |
+| 新增远程引用（默认共享缓存） | `repo get https://host/repo.git` |
 | 检出到指定目录 | `repo get https://host/repo.git -l ./repo` |
 | 指定清单路径 | `repo get https://host/repo.git -l ./repo -m ./custom.repo` |
-| 固定分支、标签或提交 | `repo get https://host/repo.git@v1.2.0` |
+| 多处引用同一 checkout | `repo get https://host/repo.git -s a/b/c -s d/e/f` |
+| 固定分支/标签/提交 | `repo get https://host/repo.git@v1.2.0` |
 | 只链接仓库子目录 | `repo get https://host/repo.git/sub/dir -s ./dir` |
+| 查看帮助/版本 | `repo help` / `repo version` |
 
 ## 规则
 
-- 添加引用后提交 `.repo` 和对应的 `.gitignore`；不要提交 checkout 或 symlink。
-- 用 `-s <path>` 指定链接位置，可重复且必须给路径；子目录引用通常要加 `-s`。
-- `repo get` 后第一个参数决定模式：`.repo` 结尾就重放清单，其他值就是远程地址；checkout 默认放共享缓存，要放工作区需显式给 `-l <path>`。不要写 `-l .`，要写 `-l ./<repo>`。
-- `-m <file.repo>` 指定清单路径，必须带 `.repo`，允许带目录；默认 `./<repo>.repo`。
-- `.repo` 里只写具体路径：没有 `local` 就是共享缓存；不再支持 `:global` / `:auto`。
-- 若 checkout 目录已有 git 仓库，只有它的 remote 与清单 remote 相同时才能复用，否则失败。
+- `repo get` 后第一个参数决定模式：`.repo` 结尾则重放清单，否则视为 remote。
+- checkout 默认放共享缓存；`-l <path>` 是精确 checkout 目录，不要写 `-l .`，要写 `-l ./<repo>`。
+- `-m <file.repo>` 必须带 `.repo`，允许带目录；默认 `./<repo>.repo`。
+- `-s <path>` 可重复；Windows 上创建符号链接可能需要 Developer Mode 或管理员权限。
+- `.repo` 必须含 `remote`；GitHub SSH 别名会规范化为 `git@github.com:owner/repo.git`。
+- 每台机器通过 Git `insteadOf` 按 owner 路径选择 key；不要把机器专属别名写进 `.repo`。
+- 若 checkout 目录已有 git 仓库，只有 remote 匹配时才能复用，否则失败。
 - 需要更新 checkout 时加 `-u`，或让清单包含 `flags: update`。
-- 修改清单里的 URL、分支、标签或提交后，已有 checkout 不会自动切换；需先删除该 checkout 再重新 `get`。
-- 需要可复现构建时固定 `@<sha>`。
-- `.repo` 里的 GitHub remote 统一写成 `git@github.com:owner/repo.git`，不写入本机 SSH 别名；每台机器用 Git `insteadOf` 按 owner 路径选择 key。
-- 路径相对 `.repo` 所在目录；只展开 `~`、`$VAR`、`${VAR}`，不会执行 shell 命令。
-- `-f` 可能替换真实文件或目录，只在用户明确要求时使用；不要用 `.`、`..` 或根目录作为 checkout/链接目标。
-- 不支持 Windows。
+- 路径相对 `.repo` 所在目录；只展开 `~`、`$VAR`、`${VAR}`。
+- `-f` 会替换真实文件或目录，只在用户明确要求时使用。
 
-完整说明见 [README.md](README.md)。
+## 安装
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/contagxt/repo_cli/main/install.sh | sh
+```
+
+当前发布只覆盖 Linux x86_64，其他平台可源码构建。

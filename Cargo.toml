@@ -1,0 +1,17 @@
+[package]
+name = "repo-cli"
+version = "0.2.0"
+edition = "2021"
+description = "Link external git repositories through tiny .repo manifests"
+license = "MIT"
+repository = "https://github.com/contagxt/repo_cli"
+
+[[bin]]
+name = "repo"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
